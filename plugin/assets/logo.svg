@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#090E1A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="30%" cy="22%" r="72%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="frame" x1="10" y1="10" x2="118" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.6"/>
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#22C55E" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="chevron" x1="32" y1="42" x2="58" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="62" y1="84" x2="96" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4ADE80"/>
+      <stop offset="100%" stop-color="#22C55E"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <rect width="128" height="128" rx="28" fill="url(#glow)"/>
+  <rect x="8" y="8" width="112" height="112" rx="22" stroke="url(#frame)" stroke-width="2.5"/>
+  <path d="M33 44L56 64L33 84" stroke="url(#chevron)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M64 84H95" stroke="url(#bar)" stroke-width="10" stroke-linecap="round"/>
+  <line x1="72" y1="40" x2="88" y2="40" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.55"/>
+  <circle cx="68" cy="40" r="6" fill="#38BDF8"/>
+  <circle cx="92" cy="40" r="6" fill="#F59E0B"/>
+</svg>

@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "..");
+const distEntry = path.join(repoRoot, "dist", "index.js");
+const pluginSrc = path.join(repoRoot, "plugin");
+
+function parseFlags(argv) {
+  const flags = {
+    permissionMode: process.env.COMMANDCLAUDE_PERMISSION_MODE || "inherit",
+    explicitPermissionMode: false,
+    mcpOnly: false,
+    skipValidate: false,
+    help: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "-h" || arg === "--help") flags.help = true;
+    else if (arg === "--mcp-only") flags.mcpOnly = true;
+    else if (arg === "--skip-validate") flags.skipValidate = true;
+    else if (arg === "--permission-mode" && argv[i + 1]) {
+      flags.permissionMode = argv[++i];
+      flags.explicitPermissionMode = true;
+    } else throw new Error(`Unknown or incomplete option: ${arg}. Use --help.`);
+  }
+  if (!flags.help && !["inherit", "read-only", "workspace-write", "bypass"].includes(flags.permissionMode)) {
+    throw new Error(`Invalid --permission-mode: ${flags.permissionMode}`);
+  }
+  return flags;
+}
+
+function run(cmd, args, opts = {}) {
+  return execFileSync(cmd, args, {
+    stdio: "inherit",
+    ...opts,
+  });
+}
+
+function assertInstallableCliSymlink() {
+  const linkPath = path.join(os.homedir(), ".local", "bin", "commandclaude");
+  const stat = fs.lstatSync(linkPath, { throwIfNoEntry: false });
+  if (stat && !stat.isSymbolicLink()) {
+    throw new Error(`Refusing to overwrite an existing non-symlink at ${linkPath}`);
+  }
+  return { linkPath, stat };
+}
+
+function installCliSymlink() {
+  if (!fs.existsSync(distEntry)) {
+    throw new Error(`Build output missing at ${distEntry}. Run "npm run build" first.`);
+  }
+  fs.chmodSync(distEntry, 0o755);
+  const { linkPath, stat } = assertInstallableCliSymlink();
+  fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+  if (stat) fs.unlinkSync(linkPath);
+  fs.symlinkSync(distEntry, linkPath);
+  console.log(`[install] Symlinked CLI: ${linkPath} -> ${distEntry}`);
+}
+
+function expandHome(value) {
+  if (value === "~") return os.homedir();
+  return value.startsWith("~/") ? path.join(os.homedir(), value.slice(2)) : value;
+}
+
+function shellQuote(value) {
+  return /^[a-zA-Z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function installEnv(permissionMode, explicitPermissionMode = false) {
+  const envBlock = {};
+  const pathKeys = new Set([
+    "COMMANDCLAUDE_HOME", "COMMANDCLAUDE_RUNS_DIR", "COMMANDCLAUDE_BINDINGS_FILE",
+    "COMMANDCLAUDE_WAIT_DIR",
+  ]);
+  if (permissionMode && (permissionMode !== "inherit" || explicitPermissionMode)) {
+    envBlock.COMMANDCLAUDE_PERMISSION_MODE = permissionMode;
+  }
+  for (const name of [
+    "COMMANDCLAUDE_CLAUDE_BIN",
+    "COMMANDCLAUDE_DEFAULT_MODEL",
+    "COMMANDCLAUDE_EXTRA_ARGS",
+    "COMMANDCLAUDE_WAIT_DIR",
+    "COMMANDCLAUDE_HOME",
+    "COMMANDCLAUDE_RUNS_DIR",
+    "COMMANDCLAUDE_BINDINGS_FILE",
+    "COMMANDCLAUDE_MAX_LOG_BYTES",
+    "COMMANDCLAUDE_DEFAULT_WAIT_SECONDS",
+    "COMMANDCLAUDE_MAX_WAIT_SECONDS",
+    "COMMANDCLAUDE_DEFAULT_TIMEOUT_SECONDS",
+    "COMMANDCLAUDE_DEFAULT_IDLE_TIMEOUT_SECONDS",
+    "COMMANDCLAUDE_MAX_BRIEF_CHARS",
+    "COMMANDCLAUDE_DETACH_JOBS",
+    "COMMANDCLAUDE_EXECUTOR_CHARTER",
+  ]) {
+    const value = process.env[name];
+    if (value === undefined) continue;
+    const trimmed = value.trim();
+    const binaryPath = name === "COMMANDCLAUDE_CLAUDE_BIN" && (trimmed === "~" || /[\\/]/.test(trimmed));
+    envBlock[name] = trimmed && (pathKeys.has(name) || binaryPath) ? path.resolve(expandHome(trimmed)) : value;
+  }
+  return envBlock;
+}
+
+function buildStagedPlugin(permissionMode, explicitPermissionMode = false) {
+  const stagingRoot = fs.mkdtempSync(path.join(os.tmpdir(), "commandclaude-plugin-"));
+  const stagedPlugin = path.join(stagingRoot, "commandclaude");
+  fs.cpSync(pluginSrc, stagedPlugin, { recursive: true });
+  const hooksFile = path.join(stagedPlugin, "hooks.json");
+  const hooks = JSON.parse(fs.readFileSync(hooksFile, "utf8"), (key, value) =>
+    key === "command" && typeof value === "string" && value.startsWith("node ")
+      ? shellQuote(process.execPath) + value.slice(4) : value);
+  fs.writeFileSync(hooksFile, JSON.stringify(hooks, null, 2) + "\n");
+  const envBlock = installEnv(permissionMode, explicitPermissionMode);
+
+  const serverConfig = {
+    command: process.execPath,
+    args: [distEntry, "mcp"],
+  };
+  if (Object.keys(envBlock).length > 0) {
+    serverConfig.env = envBlock;
+  }
+
+  fs.writeFileSync(
+    path.join(stagedPlugin, "mcp_config.json"),
+    `${JSON.stringify({ mcpServers: { commandclaude: serverConfig } }, null, 2)}\n`,
+    "utf8",
+  );
+
+  return { stagingRoot, stagedPlugin };
+}
+
+function main() {
+  const flags = parseFlags(process.argv.slice(2));
+  if (flags.help) {
+    console.log("Usage: commandclaude install [--permission-mode inherit|read-only|workspace-write|bypass] [--mcp-only] [--skip-validate]\nInstalls the Antigravity plugin and CLI link. Default permission mode is 'inherit' (respects Claude Code settings); use '--permission-mode bypass' for explicit full access. --mcp-only registers MCP without hooks or rules.");
+    return;
+  }
+  if (repoRoot.includes(`${path.sep}_npx${path.sep}`)) {
+    throw new Error("Cannot install from an ephemeral npx cache. Run npm i -g commandclaude, or clone to a stable directory before running commandclaude install.");
+  }
+  if (!fs.existsSync(distEntry)) throw new Error(`Build output missing at ${distEntry}. Run "npm run build" first.`);
+  assertInstallableCliSymlink();
+
+  if (flags.mcpOnly) {
+    const args = ["mcp", "add"];
+    for (const [name, value] of Object.entries(installEnv(flags.permissionMode, flags.explicitPermissionMode))) args.push("--env", `${name}=${value}`);
+    args.push("commandclaude", process.execPath, distEntry, "mcp");
+    run("agy", args);
+    installCliSymlink();
+    console.log("[install] Registered commandclaude MCP server via `agy mcp add`.");
+    return;
+  }
+
+  const { stagingRoot, stagedPlugin } = buildStagedPlugin(flags.permissionMode, flags.explicitPermissionMode);
+  try {
+    if (!flags.skipValidate) {
+      console.log("[install] Validating staged plugin with `agy plugin validate --strict`...");
+      run("agy", ["plugin", "validate", stagedPlugin, "--strict"]);
+    }
+    console.log("[install] Installing plugin into Antigravity...");
+    run("agy", ["plugin", "install", stagedPlugin]);
+    installCliSymlink();
+    console.log("[install] Done! Start a new `agy` session to use `commandclaude`.");
+    console.log("[install] Live watch command: commandclaude watch");
+  } finally {
+    fs.rmSync(stagingRoot, { recursive: true, force: true });
+  }
+}
+
+try { main(); }
+catch (err) { console.error(err instanceof Error ? err.message : String(err)); process.exitCode = 1; }

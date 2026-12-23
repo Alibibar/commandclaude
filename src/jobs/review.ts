@@ -1,0 +1,116 @@
+import { z } from "zod";
+import type { ContextPacket, ReviewResult, TurnContract } from "../types.js";
+
+const reviewSchema = z.object({
+  verdict: z.enum(["APPROVE", "REQUEST_CHANGES", "INCOMPLETE"]),
+  summary: z.string().optional(),
+  findings: z.array(z.object({
+    severity: z.enum(["critical", "high", "medium", "low", "info"]),
+    file: z.string().optional(),
+    line: z.number().int().positive().optional(),
+    issue: z.string().trim().min(1),
+    suggestion: z.string().optional(),
+  })),
+});
+
+/** A malformed or absent verdict never becomes an approval. */
+export function parseReviewResult(fullMessage: string): ReviewResult {
+  try {
+    const lines = fullMessage.split(/\r?\n/);
+    const last = lines.findLastIndex((line) => Boolean(line.trim()));
+    let fence: { marker: string; start: number; json: boolean } | undefined;
+    let json = fullMessage.trim();
+    for (let index = 0; index <= last; index++) {
+      const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[index]);
+      if (!match) continue;
+      const [, marker, info] = match;
+      if (fence) {
+        if (marker[0] !== fence.marker[0] || marker.length < fence.marker.length || info.trim()) continue;
+        if (fence.json && index === last) json = lines.slice(fence.start, index).join("\n");
+        fence = undefined;
+      } else if (marker[0] !== "`" || !info.includes("`")) {
+        fence = { marker, start: index + 1, json: info.trim().toLowerCase() === "json" };
+      }
+    }
+    if (fence) throw new Error("Unterminated Markdown fence in review response");
+    if (!json) throw new Error("Missing review verdict JSON");
+    return reviewSchema.parse(JSON.parse(json));
+  } catch (err) {
+    return { verdict: "INCOMPLETE", findings: [],
+      parse_error: `Invalid review result: ${err instanceof Error ? err.message : String(err)}`.slice(0, 1000) };
+  }
+}
+
+export function formatContextPacket(packet: ContextPacket, maxChars = 32000): string {
+  const title = "[Context handoff]";
+  const list = (items?: string[]) => items?.map((item) => `- ${item}`) ?? [];
+  const sections = [
+    { heading: "", items: packet.goal ? [`Goal: ${packet.goal}`] : [], required: false },
+    { heading: "Decisions:", items: list(packet.decisions), required: false },
+    { heading: "Constraints:", items: list(packet.constraints), required: true },
+    { heading: "Files:", items: list(packet.files), required: false },
+    { heading: "Verify commands:", items: list(packet.verify_commands), required: true },
+  ];
+  const text = [title, ...sections.flatMap(({ heading, items }) =>
+    heading && items.length ? [heading, ...items] : items)].join("\n");
+  const budget = Math.max(0, Math.floor(maxChars));
+  if (text.length <= budget) return text;
+  if (budget <= title.length) return title.slice(0, budget);
+
+  const lines = [title];
+  let remaining = budget - title.length;
+  const append = ({ heading, items }: (typeof sections)[number]) => {
+    let complete = true;
+    for (const item of items) {
+      const length = item.length + 1 + (heading ? heading.length + 1 : 0);
+      if (length > remaining) {
+        complete = false;
+        continue;
+      }
+      if (heading) {
+        lines.push(heading);
+        heading = "";
+      }
+      lines.push(item);
+      remaining -= length;
+    }
+    return complete;
+  };
+  const keptRequired = sections.filter((section) => section.required).map(append).every(Boolean);
+  const marker = "\n...(context handoff truncated)";
+  const notice = remaining >= marker.length ? marker : "";
+  remaining -= notice.length;
+  if (keptRequired) sections.filter((section) => !section.required).forEach(append);
+  return lines.join("\n") + notice;
+}
+
+export function formatTurnContract(contract: TurnContract, maxChars?: number): string | undefined {
+  const criteria = contract.acceptance_criteria?.map((s) => s.trim()).filter(Boolean) ?? [];
+  const commands = contract.verify_commands?.map((s) => s.trim()).filter(Boolean) ?? [];
+  const onFailure = contract.on_failure;
+  if (!criteria.length && !commands.length && !onFailure) return undefined;
+
+  const lines = ["[Turn contract]"];
+  if (criteria.length) {
+    lines.push("Acceptance criteria (verify each explicitly before finishing):", ...criteria.map((c) => `- ${c}`));
+  }
+  if (commands.length) {
+    lines.push("Required verification commands (run each and report exact pass/fail output):", ...commands.map((c) => `- ${c}`));
+  }
+  if (onFailure === "diagnose_and_fix") {
+    lines.push(
+      "On failure: diagnose_and_fix — inspect core source and intermediate data, form a falsifiable root-cause hypothesis with quantitative evidence, and iteratively fix within allowed_paths (up to 3 focused attempts) until all criteria and verification commands pass or concrete blockers remain.",
+    );
+  } else if (onFailure === "report") {
+    lines.push(
+      "On failure: report — stop making speculative edits after a failure; inspect core source and intermediate data, establish a falsifiable root-cause hypothesis with concrete evidence, and report the exact cause and recommended fix to the architect.",
+    );
+  }
+  lines.push("Finish all items end-to-end in this turn without stopping halfway; lead with direct pass/fail verdicts and concrete evidence, no bureaucratic hedging.");
+  const text = lines.join("\n");
+  if (maxChars === undefined) return text;
+  const budget = Math.max(0, Math.floor(maxChars));
+  if (text.length <= budget) return text;
+  const marker = "\n...(turn contract truncated)";
+  return budget <= marker.length ? text.slice(0, budget) : text.slice(0, budget - marker.length) + marker;
+}

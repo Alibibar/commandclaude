@@ -1,0 +1,42 @@
+{
+  "name": "commandclaude",
+  "version": "2.0.0",
+  "files": [
+    "dist",
+    "plugin",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "description": "Ultra-thin Antigravity \u21c4 Claude Code 1:1 pairing with persistent sessions and completion wakeup.",
+  "type": "module",
+  "bin": {
+    "commandclaude": "./dist/index.js"
+  },
+  "scripts": {
+    "prepack": "npm run build",
+    "build": "tsc -p tsconfig.json",
+    "build:test": "tsc -p tsconfig.test.json",
+    "test": "npm run build && npm run build:test && node --import ./scripts/test-env.mjs --test dist-test/test/*.test.js",
+    "install:agy": "npm run build && node scripts/install-agy.mjs"
+  },
+  "keywords": [
+    "antigravity",
+    "mcp",
+    "agent",
+    "orchestrator",
+    "claude"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

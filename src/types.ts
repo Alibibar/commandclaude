@@ -1,0 +1,349 @@
+export type PermissionMode = "inherit" | "read-only" | "workspace-write" | "bypass";
+export type BindingOrigin = "conversation" | "cwd";
+export type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export type BriefDetail = "compact" | "full";
+export type OnFailurePolicy = "report" | "diagnose_and_fix";
+export type JobPhase = "preparing" | "thinking" | "editing" | "testing" | "verifying" | "executing" | "reconnecting" | "responding" | "finalizing";
+
+export interface TurnContract {
+  acceptance_criteria?: string[];
+  verify_commands?: string[];
+  on_failure?: OnFailurePolicy;
+}
+
+export interface ContextPacket {
+  goal?: string;
+  decisions?: string[];
+  constraints?: string[];
+  files?: string[];
+  verify_commands?: string[];
+}
+
+export type ReviewVerdict = "APPROVE" | "REQUEST_CHANGES" | "INCOMPLETE";
+export interface ReviewFinding {
+  severity: "critical" | "high" | "medium" | "low" | "info";
+  file?: string;
+  line?: number;
+  issue: string;
+  suggestion?: string;
+}
+export interface ReviewResult {
+  verdict: ReviewVerdict;
+  summary?: string;
+  findings: ReviewFinding[];
+  parse_error?: string;
+}
+export interface ReviewScope {
+  base_ref?: string;
+  base_sha?: string;
+  head_sha?: string;
+  merge_base_sha?: string;
+  scope_files?: string[];
+  scope_files_count?: number;
+}
+export interface ConversationUsageStats {
+  total_cost_usd?: number;
+  total_input_tokens: number;
+  total_cached_input_tokens: number;
+  total_output_tokens: number;
+  cache_hit_rate: number | null;
+  jobs_with_usage: number;
+  jobs_missing_usage: number;
+  by_session: Record<string, {
+    total_cost_usd?: number;
+    input_tokens: number;
+    cached_input_tokens: number;
+    output_tokens: number;
+    cache_hit_rate: number | null;
+    jobs: number;
+  }>;
+}
+
+/** Shared persisted evidence, also exposed by running and completed briefs. */
+export interface TurnEvidence {
+  phase?: JobPhase;
+  reconnect_count?: number;
+  last_error?: string;
+  model?: string;
+  reasoning_effort?: ReasoningEffort;
+  allowed_paths?: string[];
+  turn_baseline_ref?: string;
+  review_scope?: ReviewScope;
+  review_result?: ReviewResult;
+  has_turn_diff?: boolean;
+  has_reasoning?: boolean;
+  reasoning_truncated?: boolean;
+  warnings?: string[];
+}
+
+export type JobStatus =
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "timed_out";
+
+export type JobKind = "send" | "review";
+
+export type ReviewMode = "adversarial" | "standard";
+
+export type InspectSection =
+  | "failed_commands"
+  | "summary"
+  | "last_message"
+  | "events"
+  | "stderr"
+  | "prompt"
+  | "reasoning"
+  | "turn_diff"
+  | "diff";
+
+export interface TokenUsage {
+  uncached_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+  total_cost_usd?: number;
+  input_tokens?: number;
+  cached_input_tokens?: number;
+  output_tokens?: number;
+}
+
+export type ParsedEventKind =
+  | "thread_started"
+  | "turn_started"
+  | "turn_completed"
+  | "turn_failed"
+  | "reasoning"
+  | "command"
+  | "tool_call"
+  | "mcp_tool_call"
+  | "file_change"
+  | "agent_message"
+  | "error"
+  | "warning"
+  | "raw"
+  | "unknown";
+
+export interface ParsedEvent {
+  kind: ParsedEventKind;
+  timestamp: string;
+  itemId?: string;
+  sessionId?: string;
+  usage?: TokenUsage;
+  text?: string;
+  command?: string;
+  tool?: string;
+  files?: string[];
+  status?: string;
+  exitCode?: number;
+  raw?: unknown;
+}
+
+export interface GitEvidence {
+  is_git_repo: boolean;
+  branch?: string;
+  changed_files?: string[];
+  repo_dirty_count?: number;
+  turn_diff_stat?: string;
+  /** Net file changes between the pre-turn and post-turn workspace snapshots. */
+  turn_changed_files?: string[];
+  removed_untracked_files?: string[];
+  edited_ignored_files?: string[];
+  unexpected_changed_files?: string[];
+  turn_baseline_ref?: string;
+  diff_stat?: string;
+  error?: string;
+}
+
+export interface SessionBinding {
+  conversation_id: string;
+  worker: string;
+  session_id: string;
+  cwd: string;
+  turn_count: number;
+  last_job_id: string;
+  latest_job_id?: string;
+  last_session_turn_job_id?: string;
+  last_session_usage?: TokenUsage;
+  last_session_usage_job_id?: string;
+  last_permission_mode?: PermissionMode;
+  last_git_fingerprint?: string;
+  last_git_head?: string;
+  last_git_files?: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JobMeta extends TurnEvidence {
+  workspace_root?: string;
+  timeout_seconds?: number;
+  idle_timeout_seconds?: number;
+  job_id: string;
+  worker: string;
+  kind: JobKind;
+  cwd: string;
+  status: JobStatus;
+  permission_mode: PermissionMode;
+  binding_origin?: BindingOrigin;
+  timeline_sequence?: number;
+  conversation_id?: string;
+  session_id?: string;
+  parent_job_id?: string;
+  turn_number: number;
+  resumed_session?: boolean;
+  read_only: boolean;
+  created_at: string;
+  updated_at: string;
+  finished_at?: string;
+  duration_ms?: number;
+  exit_code?: number | null;
+  signal?: string | null;
+  error?: string;
+  usage?: TokenUsage;
+  turn_usage?: TokenUsage;
+  session_usage?: TokenUsage;
+  pid?: number;
+  pid_identity?: string;
+  pgid?: number;
+  owner_pid?: number;
+  owner_identity?: string;
+  runner_pid?: number;
+  runner_identity?: string;
+  last_activity_at?: string;
+  current_activity?: string;
+  logs_truncated?: boolean;
+}
+
+export interface JobBrief extends TurnEvidence {
+  job_id: string;
+  worker: string;
+  kind: JobKind;
+  status: JobStatus;
+  cwd: string;
+  permission_mode?: PermissionMode;
+  binding_origin?: BindingOrigin;
+  timeline_sequence?: number;
+  last_activity_at?: string;
+  idle_seconds?: number;
+  idle_timeout_seconds?: number;
+  current_activity?: string;
+  conversation_id?: string;
+  session_id?: string;
+  parent_job_id?: string;
+  turn_number: number;
+  resumed_session?: boolean;
+  duration_ms: number;
+  exit_code?: number | null;
+  usage?: TokenUsage;
+  turn_usage?: TokenUsage;
+  session_usage?: TokenUsage;
+  git_evidence?: GitEvidence;
+  commands_run?: string[];
+  recent_activity?: string[];
+  stderr_tail?: string[];
+  last_message?: string;
+  last_message_truncated?: boolean;
+  last_message_file?: string;
+  logs_truncated?: boolean;
+  errors?: string[];
+  error?: string;
+  takeover_command?: string;
+  watch_command: string;
+  await_command?: string;
+  artifacts_dir: string;
+  hint?: string;
+}
+
+export interface HistoryRow {
+  job_id: string;
+  worker: string;
+  kind: JobKind;
+  status: JobStatus;
+  conversation_id?: string;
+  session_id?: string;
+  turn_number: number;
+  timeline_sequence?: number;
+  created_at: string;
+  duration_ms?: number;
+  permission_mode: PermissionMode;
+  model?: string;
+  reasoning_effort?: ReasoningEffort;
+  usage?: TokenUsage;
+  turn_usage?: TokenUsage;
+  session_usage?: TokenUsage;
+  review_verdict?: ReviewVerdict;
+  has_turn_diff?: boolean;
+  has_reasoning?: boolean;
+  last_message_preview?: string;
+}
+
+export interface WorkerRunRequest {
+  jobId: string;
+  kind: JobKind;
+  resume?: boolean;
+  cwd: string;
+  prompt: string;
+  sessionId?: string;
+  model?: string;
+  permissionMode: PermissionMode;
+  reasoningEffort?: ReasoningEffort;
+  images?: string[];
+  extraArgs: string[];
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface DriverExitResult {
+  exitCode: number | null;
+  signal: string | null;
+  error?: string;
+  pipeDrainTimedOut?: boolean;
+}
+
+export interface DriverCallbacks {
+  onActivity?: () => void;
+  onSpawned?: (pid: number | undefined) => void;
+  onLineTruncated?: () => void;
+  onStdoutLine: (line: string, truncated?: boolean) => void;
+  onStderrChunk: (chunk: string) => void;
+  onExit: (result: DriverExitResult) => void;
+}
+
+export interface WorkerHandle {
+  readonly pid: number | undefined;
+  cancel: (graceMs?: number) => void;
+  forceKill?: () => void;
+}
+
+export interface DriverHealth {
+  ok: boolean;
+  worker: string;
+  binPath?: string;
+  version?: string;
+  error?: string;
+}
+
+export interface WorkerDriver {
+  readonly name: string;
+  validateRequest?: (req: WorkerRunRequest) => void;
+  start(req: WorkerRunRequest, callbacks: DriverCallbacks): WorkerHandle;
+  checkHealth(env?: NodeJS.ProcessEnv): Promise<DriverHealth>;
+  takeoverCommand(sessionId: string, cwd?: string): string;
+}
+
+export interface AppConfig {
+  waitDir?: string;
+  detachJobs: boolean;
+  claudeBin?: string;
+  runsDir: string;
+  bindingsFile: string;
+  maxLogBytes: number;
+  defaultPermissionMode: PermissionMode;
+  extraArgs: string[];
+  defaultWaitSeconds: number;
+  maxWaitSeconds: number;
+  defaultTimeoutSeconds: number;
+  defaultIdleTimeoutSeconds: number;
+  defaultModel?: string;
+  maxBriefChars?: number;
+  executorCharter?: string;
+}
