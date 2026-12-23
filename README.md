@@ -8,7 +8,23 @@
 - 支持图片输入、只读审查、Git 差异查看和人工接管。
 - 记录每轮 Token 用量、缓存读写和 Claude Code 报告的费用估算。
 
-## 安装
+## 让 AGY 自动安装
+
+复制下面整段提示词，发给本机的 Antigravity CLI（`agy`）即可。首次安装和后续更新都可以用。
+
+```text
+请帮我在本机的 Antigravity CLI（AGY）中安装或更新 commandclaude。
+仓库地址为 https://github.com/Alibibar/commandclaude.git
+
+1. 检查 Node.js ≥ 22、npm、git、agy 和 claude 是否可用，列出版本。确认 Claude Code 已配置，若需要我登录，请提醒我操作，不要输出密钥。
+2. 若 ~/.local/share/commandclaude 不存在，将上述仓库克隆到该目录。若已存在，确认它是该项目的 Git 仓库，再进入目录执行 git pull --ff-only。若无法快进更新，请保留本地修改并报告原因。
+3. 在仓库目录运行 npm ci && npm test。确认 TypeScript 构建成功，报告通过、失败和跳过的测试数。若有失败，请先停止安装并说明原因。
+4. 执行 npm run install:agy -- --permission-mode inherit，沿用 Claude Code 的权限设置。保留插件严格校验，安装 AGY 插件和 ~/.local/bin/commandclaude 软链接。写入 ~/.gemini 或 ~/.local/bin 需要额外权限时，请申请授权。
+5. 运行 commandclaude doctor。若命令不在 PATH 中，改用 ~/.local/bin/commandclaude doctor，并提醒我将 ~/.local/bin 加入 PATH。核对 repo_version 与 plugin_version 一致，确认 plugin_version_match、hooks_file_exists、mcp_entrypoint_exists、agy_ok 和 claude.ok 均为 true。若有异常，请指出具体项目。
+6. 完成后提醒我重启 AGY 会话，并给出首次试跑示例，让 AGY 用 worker_review 只读审查当前项目，在另一个终端用 commandclaude watch 查看进度。
+```
+
+## 手动安装
 
 需要 Node.js 22 或更高版本、Git，以及已安装并配置好的 `agy` 和 `claude`。仅使用 Claude Code 作为执行端。
 
